@@ -66,3 +66,22 @@ test('普通工具保持原行为，无法确认工具归属时拒绝执行', as
   restore()
   assert.equal(tools.dispatchScheduledExecution, original)
 })
+
+test('DSH 0.4 批执行保持无痕工具的归属上下文与租约', async () => {
+  const context = new AttachmentContext()
+  const calls = []
+  const tools = { async execute(input) { calls.push([this, input, context.current()?.sessionId]); return 'ok' } }
+  const original = tools.execute
+  const restore = patchToolDispatch(tools, context, {
+    withToolExecution(owner, operation) { calls.push(['lease', owner]); return operation() },
+  })
+  const normal = { agent: { session: { id: 'normal' } } }
+  assert.equal(await tools.execute(normal), 'ok')
+  assert.deepEqual(calls, [[tools, normal, undefined]])
+  const privateInput = { agent: { session: { id } } }
+  assert.equal(await tools.execute(privateInput), 'ok')
+  assert.deepEqual(calls.slice(1), [['lease', id], [tools, privateInput, id]])
+  assert.equal(await tools.execute({}), 'ok')
+  restore()
+  assert.equal(tools.execute, original)
+})
